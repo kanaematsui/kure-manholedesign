@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>マンホール地図アプリ</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #f5f7fa;
+            color: #333;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+            flex-direction: column;
+        }
+
+        /* ヘッダー */
+        .header {
+            background: linear-gradient(135deg, #0066cc 0%, #0052a3 100%);
+            color: white;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+            z-index: 100;
+        }
+
+        .header h1 {
+            font-size: 28px;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        /* アップロードエリアを非表示 */
+        .upload-area {
+            display: none !important;
+        }
+
+        /* メインコンテンツ */
+        .main-content {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+            gap: 20px;
+            padding: 20px;
+        }
+
+        /* 左側：アップロードエリア + 地図 */
+        .left-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        /* アップロードエリア */
+        .upload-area {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+            transition: all 0.3s ease;
+            max-height: 150px;
+        }
+
+        .upload-area.initial-state {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 120px;
+            border: 2px dashed #0066cc;
+            background-color: #f0f6ff;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .upload-area.initial-state:hover {
+            background-color: #e6f0ff;
+            border-color: #0052a3;
+        }
+
+        .upload-area.collapsed {
+            max-height: 50px;
+            padding: 10px 15px;
+            overflow: hidden;
+        }
+
+        .upload-area.collapsed .upload-content {
+            font-size: 12px;
+        }
+
+        .upload-area.collapsed .upload-icon {
+            display: none;
+        }
+
+        .upload-area.collapsed .upload-button {
+            display: none;
+        }
+
+        .upload-content {
+            text-align: center;
+        }
+
+        .upload-icon {
+            font-size: 32px;
+            margin-bottom: 10px;
+        }
+
+        .upload-text h3 {
+            color: #0066cc;
+            font-size: 16px;
+            margin-bottom: 5px;
+        }
+
+        .upload-text p {
+            color: #666;
+            font-size: 13px;
+        }
+
+        #csvFile {
+            display: none;
+        }
+
+        .upload-button {
+            background: linear-gradient(135deg, #0066cc 0%, #0052a3 100%);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin-top: 10px;
+        }
+
+        .upload-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 102, 204, 0.3);
+        }
+
+        .upload-button:active {
+            transform: translateY(0);
+        }
+
+        /* サマリーカード */
+        .summary-card {
+            background: white;
+            border-radius: 8px;
+            padding: 15px 20px;
+            display: none;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            transition: all 0.3s ease;
+        }
+
+        .summary-card.active {
+            display: grid;
+        }
+
+        .summary-card.collapsed {
+            grid-template-columns: 1fr;
+            gap: 8px;
+        }
+
+        .summary-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .summary-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 6px;
+            background-color: #e6f0ff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+
+        .summary-info h4 {
+            color: #666;
+            font-size: 12px;
+            margin-bottom: 3px;
+            font-weight: 500;
+        }
+
+        .summary-info .value {
+            color: #0066cc;
+            font-size: 24px;
+            font-weight: 700;
+        }
+
+        /* 地図コンテナ */
+        .map-container {
+            flex: 1;
+            background: white;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+            min-height: 400px;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* コンテンツタブ */
+        .content-tabs {
+            display: flex;
+            gap: 10px;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+        }
+
+        .tab-button {
+            padding: 10px 16px;
+            border: 2px solid #ddd;
+            background: white;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 600;
+            transition: all 0.2s ease;
+            color: #666;
+        }
+
+        .tab-button:hover {
+            border-color: #0066cc;
+            color: #0066cc;
+        }
+
+        .tab-button.active {
+            background: #0066cc;
+            color: white;
+            border-color: #0066cc;
+        }
+
+        /* テーブルコンテナ */
+        .table-container {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+            display: none;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .table-container.active {
+            display: block;
+        }
+
+        .table-container h3 {
+            font-size: 16px;
+            margin-bottom: 15px;
+            color: #333;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        table th {
+            background-color: #f0f6ff;
+            color: #0066cc;
+            font-weight: 600;
+            padding: 12px 8px;
+            text-align: left;
+            border-bottom: 2px solid #0066cc;
+            position: sticky;
+            top: 0;
+        }
+
+        table td {
+            padding: 10px 8px;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        table tr:hover {
+            background-color: #f9fbff;
+        }
+
+        /* 右側：サイドパネル */
+        .right-panel {
+            flex: 0 0 35%;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            min-width: 250px;
+        }
+
+        .side-panel {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        .side-panel h3 {
+            font-size: 16px;
+            margin-bottom: 15px;
+            color: #333;
+        }
+
+        .manhole-list {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .manhole-item {
+            padding: 12px;
+            background-color: #f9fbff;
+            border-left: 3px solid #0066cc;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-size: 13px;
+            color: #333;
+        }
+
+        .manhole-item:hover {
+            background-color: #e6f0ff;
+            padding-left: 14px;
+        }
+
+        .manhole-item.active {
+            background-color: #cce5ff;
+            font-weight: 600;
+            border-left-color: #0052a3;
+        }
+
+        .empty-state {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            text-align: center;
+            color: #999;
+        }
+
+        .empty-state-content {
+            font-size: 14px;
+        }
+
+        .empty-state-icon {
+            font-size: 40px;
+            margin-bottom: 10px;
+        }
+
+        /* Leafletポップアップのスタイル調整 */
+        .leaflet-popup-content-wrapper {
+            border-radius: 6px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        }
+
+        .leaflet-popup-content {
+            font-size: 13px;
+            font-family: 'Noto Sans JP', sans-serif;
+        }
+
+        /* スクロールバーのスタイル */
+        .manhole-list::-webkit-scrollbar,
+        .table-container::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .manhole-list::-webkit-scrollbar-track,
+        .table-container::-webkit-scrollbar-track {
+            background: #f0f0f0;
+            border-radius: 3px;
+        }
+
+        .manhole-list::-webkit-scrollbar-thumb,
+        .table-container::-webkit-scrollbar-thumb {
+            background: #0066cc;
+            border-radius: 3px;
+        }
+
+        .manhole-list::-webkit-scrollbar-thumb:hover,
+        .table-container::-webkit-scrollbar-thumb:hover {
+            background: #0052a3;
+        }
+
+        /* レスポンシブデザイン */
+        @media (max-width: 1400px) {
+            .right-panel {
+                flex: 0 0 30%;
+            }
+        }
+
+        @media (max-width: 1024px) {
+            .main-content {
+                flex-direction: column;
+            }
+
+            .left-panel {
+                flex: none;
+                height: auto;
+            }
+
+            .right-panel {
+                flex: none;
+                height: 40vh;
+                min-width: auto;
+            }
+
+            .map-container {
+                height: 50vh;
+            }
+
+            .upload-area.collapsed {
+                max-height: 45px;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .header h1 {
+                font-size: 22px;
+            }
+
+            .main-content {
+                padding: 10px;
+                gap: 10px;
+            }
+
+            .left-panel,
+            .right-panel {
+                gap: 10px;
+            }
+
+            .upload-area {
+                padding: 15px;
+            }
+
+            .side-panel {
+                padding: 15px;
+            }
+
+            .summary-card {
+                grid-template-columns: 1fr;
+            }
+
+            .summary-card.collapsed {
+                grid-template-columns: 1fr;
+            }
+
+            .upload-text h3 {
+                font-size: 14px;
+            }
+
+            .upload-icon {
+                font-size: 24px;
+            }
+
+            .content-tabs {
+                padding: 12px;
+                gap: 8px;
+            }
+
+            .tab-button {
+                padding: 8px 12px;
+                font-size: 12px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .container {
+                height: auto;
+            }
+
+            .header h1 {
+                font-size: 18px;
+            }
+
+            .header {
+                padding: 15px;
+            }
+
+            .main-content {
+                flex-direction: column;
+                padding: 10px;
+            }
+
+            .left-panel {
+                height: auto;
+            }
+
+            .right-panel {
+                height: auto;
+            }
+
+            .map-container {
+                height: 50vh;
+            }
+
+            .upload-area.initial-state {
+                min-height: 100px;
+            }
+
+            table {
+                font-size: 12px;
+            }
+
+            table th,
+            table td {
+                padding: 8px 4px;
+            }
+        }
+
+        .error-message {
+            background-color: #fee;
+            color: #c33;
+            padding: 12px;
+            border-radius: 6px;
+            margin-top: 10px;
+            font-size: 13px;
+            display: none;
+        }
+
+        .error-message.show {
+            display: block;
+        }
+
+        .success-message {
+            background-color: #efe;
+            color: #3c3;
+            padding: 12px;
+            border-radius: 6px;
+            margin-top: 10px;
+            font-size: 13px;
+            display: none;
+        }
+
+        .success-message.show {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- ヘッダー -->
+        <div class="header">
+            <h1>大和ゆかりの地マップ</h1>
+            <p>戦艦大和と呉市の歴史的スポットを地図上で確認</p>
+        </div>
+
+        <!-- メインコンテンツ -->
+        <div class="main-content">
+            <!-- 左パネル -->
+            <div class="left-panel">
+
+                <!-- サマリーカード -->
+                <div class="summary-card" id="summaryCard">
+                    <div class="summary-item">
+                        <div class="summary-icon">📍</div>
+                        <div class="summary-info">
+                            <h4>総スポット数</h4>
+                            <div class="value" id="totalCount">0</div>
+                        </div>
+                    </div>
+                    <div class="summary-item">
+                        <div class="summary-icon">🗺️</div>
+                        <div class="summary-info">
+                            <h4>地域</h4>
+                            <div class="value" id="centerLocation">-</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 地図 -->
+                <div class="map-container">
+                    <div id="map"></div>
+                </div>
+
+                <!-- コンテンツタブ -->
+                <div class="content-tabs" id="contentTabs">
+                    <button class="tab-button active" data-tab="map">🗺️ 地図</button>
+                    <button class="tab-button" data-tab="table">📊 詳細データ</button>
+                </div>
+
+                <!-- テーブル -->
+                <div class="table-container" id="tableContainer">
+                    <table id="dataTable">
+                        <thead>
+                            <tr>
+                                <th>名称</th>
+                                <th>緯度</th>
+                                <th>経度</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tableBody">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 右パネル -->
+            <div class="right-panel">
+                <div class="side-panel">
+                    <h3>� 歴史スポット一覧</h3>
+                    <div class="manhole-list" id="manholeList">
+                        <div class="empty-state">
+                            <div class="empty-state-content">
+                                <div class="empty-state-icon">⏳</div>
+                                <p>読み込み中...</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    
+    <!-- アプリケーションスクリプト -->
+    <script src="app.js"></script>
+</body>
+</html>
